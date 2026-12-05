@@ -2,9 +2,11 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
@@ -68,6 +70,16 @@ func OpenOrClone(repoURL, path, branch string, auth Auth) (*Repo, error) {
 	return &Repo{repo: r, path: path, auth: auth}, nil
 }
 
+// Pull fetches branch from remoteName and hard-resets the worktree to the
+// fetched commit. It reports whether HEAD moved.
+//
+// A regular fast-forward pull is not used on purpose. The repository is cloned
+// with a depth of 1, so the intermediate commits needed to prove that the new
+// remote tip descends from the local HEAD are missing. go-git's fast-forward
+// check then fails and Pull returns "non-fast-forward update" on every poll,
+// even though the update is perfectly valid. A GitOps agent treats the remote
+// branch as the source of truth anyway, so fetching and hard-resetting is both
+// correct and immune to the missing history.
 func (r *Repo) Pull(remoteName, branch string) (bool, error) {
 	w, err := r.repo.Worktree()
 	if err != nil {
@@ -79,22 +91,47 @@ func (r *Repo) Pull(remoteName, branch string) (bool, error) {
 		return false, err
 	}
 
-	err = w.Pull(&gogit.PullOptions{
-		RemoteName:    remoteName,
-		ReferenceName: plumbing.ReferenceName("refs/heads/" + branch),
-		SingleBranch:  true,
-		Depth:         1,
-		Progress:      nil,
-		Auth:          r.auth.method(),
-	})
+	remote, err := r.repo.Remote(remoteName)
 	if err != nil {
-		if errors.Is(err, gogit.NoErrAlreadyUpToDate) {
-			return false, nil
-		}
 		return false, err
 	}
 
-	after, _ := r.HeadHash()
+	// The leading "+" forces the remote-tracking ref update. Without it the
+	// same shallow-history fast-forward check rejects the ref update.
+	refSpec := config.RefSpec(fmt.Sprintf(
+		"+refs/heads/%s:refs/remotes/%s/%s", branch, remoteName, branch,
+	))
+
+	err = remote.Fetch(&gogit.FetchOptions{
+		RemoteName: remoteName,
+		RefSpecs:   []config.RefSpec{refSpec},
+		Depth:      1,
+		Progress:   nil,
+		Auth:       r.auth.method(),
+	})
+	if err != nil && !errors.Is(err, gogit.NoErrAlreadyUpToDate) {
+		return false, err
+	}
+
+	remoteRef, err := r.repo.Reference(
+		plumbing.NewRemoteReferenceName(remoteName, branch), true,
+	)
+	if err != nil {
+		return false, err
+	}
+
+	after := remoteRef.Hash().String()
+	if after == before {
+		return false, nil
+	}
+
+	if err := w.Reset(&gogit.ResetOptions{
+		Commit: remoteRef.Hash(),
+		Mode:   gogit.HardReset,
+	}); err != nil {
+		return false, err
+	}
+
 	slog.Debug("pull successful", "old_hash", before, "new_hash", after)
 	return true, nil
 }
