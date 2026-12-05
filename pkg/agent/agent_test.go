@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,6 +96,71 @@ func TestNewOnlyEnablesComposeWhenFilesAreConfigured(t *testing.T) {
 	}
 	if a.composeMgr == nil {
 		t.Fatal("compose manager not enabled despite configured files")
+	}
+}
+
+// TestEnsureRepoLogsAuthConfiguration checks the startup log reports whether
+// credentials are configured, without leaking the token.
+func TestEnsureRepoLogsAuthConfiguration(t *testing.T) {
+	tests := []struct {
+		name       string
+		token      string
+		username   string
+		wantConfig string
+		wantUser   string
+	}{
+		{
+			name:       "token configured",
+			token:      "ghp_secret",
+			username:   "octocat",
+			wantConfig: "configured=true",
+			wantUser:   "username=octocat",
+		},
+		{
+			name:       "no token means anonymous access",
+			wantConfig: "configured=false",
+			wantUser:   "username=\"\"",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			localPath := filepath.Join(t.TempDir(), "state")
+			if _, err := gogit.PlainInit(localPath, false); err != nil {
+				t.Fatalf("init local repo: %v", err)
+			}
+
+			a, err := New(&config.Config{
+				GitRepo:      "file:///does/not/matter",
+				GitBranch:    "main",
+				GitRemote:    "origin",
+				GitLocalPath: localPath,
+				GitUsername:  tt.username,
+				GitToken:     tt.token,
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			var buf bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			if err := a.ensureRepo(); err != nil {
+				t.Fatalf("ensureRepo: %v", err)
+			}
+
+			out := buf.String()
+			for _, want := range []string{"git authentication", tt.wantConfig, tt.wantUser} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("log %q does not contain %q", out, want)
+				}
+			}
+			if tt.token != "" && strings.Contains(out, tt.token) {
+				t.Fatalf("log %q leaked the token", out)
+			}
+		})
 	}
 }
 

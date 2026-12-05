@@ -67,6 +67,15 @@ func (a *Agent) ensureRepo() error {
 		Username: a.cfg.GitUsername,
 		Token:    a.cfg.GitToken,
 	}
+
+	// An empty token means anonymous access, which fails with an opaque
+	// "repository not found" for private repos. Surface the state at startup
+	// so a missing LITE_GITOPS_GIT_TOKEN is obvious. Never log the token.
+	slog.Info("git authentication",
+		"configured", auth.Token != "",
+		"username", auth.Username,
+	)
+
 	r, err := git.OpenOrClone(a.cfg.GitRepo, a.cfg.GitLocalPath, a.cfg.GitBranch, auth)
 	if err != nil {
 		return err

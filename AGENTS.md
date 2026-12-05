@@ -16,6 +16,12 @@ variables. `pkg/git/git.go` builds a `transport/http.BasicAuth` and passes it to
 clone and pull. When only a token is set, the username defaults to `x-access-token`.
 SSH URLs are not authenticated by this mechanism.
 
+At startup `Agent.ensureRepo` logs `git authentication` with
+`configured=<bool>` and `username=<user>` (never the token), so an empty
+`LITE_GITOPS_GIT_TOKEN` is visible immediately. A missing/invalid token on a
+private repo surfaces on pull as `authentication required: Repository not
+found.`, which is GitHub's disguised 401, not a missing repository.
+
 ## Repository sync
 
 Repos are cloned with `Depth: 1` (shallow) to keep the clone small. For that
@@ -44,6 +50,8 @@ Run the suite with `go test ./...` (CI also prints per-function coverage).
   script to `PATH`, so no Docker daemon is required.
 - `pkg/agent` — compose enablement and the startup reconcile path: clone from a
   local `file://` origin, take the initial HEAD, and run `docker compose`.
+  Also asserts the startup `git authentication` log reports `configured`
+  without ever printing the token.
 - `cmd` — Viper defaults, YAML config loading, `LITE_GITOPS_*` env overrides and
   flag binding in `initConfig`.
 
