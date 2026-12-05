@@ -32,6 +32,23 @@ of truth, so local changes and rewritten history are discarded on purpose.
 
 `pkg/git/git_test.go` covers both cases: a branch that advanced by more commits
 than the fetch depth, and a branch whose history was amended/force-pushed.
+`pkg/git/auth_test.go` covers the HTTPS credential conventions and
+`OpenOrClone` reuse/failure paths.
+
+## Tests
+
+Run the suite with `go test ./...` (CI also prints per-function coverage).
+
+- `pkg/compose` — `Deploy` command construction (file flags, project name,
+  `--build`) and pull/up failure handling. Tests prepend a stub `docker` shell
+  script to `PATH`, so no Docker daemon is required.
+- `pkg/agent` — compose enablement and the startup reconcile path: clone from a
+  local `file://` origin, take the initial HEAD, and run `docker compose`.
+- `cmd` — Viper defaults, YAML config loading, `LITE_GITOPS_*` env overrides and
+  flag binding in `initConfig`.
+
+Tests that swap `PATH`, `HOME` or `LITE_GITOPS_*` use `t.Setenv` and therefore
+must not call `t.Parallel()`.
 
 ## Build
 
