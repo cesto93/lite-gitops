@@ -52,9 +52,10 @@ can clone repos and run Compose on the host Docker socket.
 a read-only config mount at `/etc/lite-gitops/config.yaml`, and a
 persistent volume for the Git clone state.
 
-`.github/workflows/ci.yml` runs `go vet`, `go test` and `go build` on pushes
-to `main` and on pull requests, and validates the Docker image build
-(without pushing) on pushes to `main`.
+`.github/workflows/ci.yml` runs `go vet`, `go test` (with a coverage report
+printed via `go tool cover -func`) and `go build` on pushes to `main` and on
+pull requests, and validates the Docker image build (without pushing) on
+pushes to `main`.
 
 `.github/workflows/release.yml` builds and pushes the multi-arch image to
 `ghcr.io/<owner>/<repo>` when a GitHub release is published, tagging it with
